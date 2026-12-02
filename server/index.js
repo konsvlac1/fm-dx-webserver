@@ -6,6 +6,11 @@ const http = require('http');
 const readline = require('readline');
 const app = express();
 const httpServer = http.createServer(app);
+// Keep-alive timeouts: outlast the reverse proxy's upstream idle keepalive so Node never
+// closes a connection the proxy is about to reuse (otherwise nginx logs "upstream
+// prematurely closed connection while reading response header").
+httpServer.keepAliveTimeout = 65000; // ms (> proxy upstream idle, ~60s)
+httpServer.headersTimeout = 66000;   // ms (must be > keepAliveTimeout)
 const WebSocket = require('ws');
 const wss = new WebSocket.Server({ noServer: true, perMessageDeflate: true, maxPayload: 64 * 1024 });
 const rdsWss = new WebSocket.Server({ noServer: true, maxPayload: 64 * 1024 });
