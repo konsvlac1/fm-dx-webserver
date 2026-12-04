@@ -5,6 +5,22 @@ const { createRDSReceiver } = require('./receiver');
 
 const updateInterval = 75;
 
+/* Backpressure guard (added 2026-12-04): a half-open / slow WebSocket client keeps
+   readyState === OPEN while its TCP send buffer fills, so each client.send() queues
+   the frame in memory unbounded -> the {chunk} Buffer pile-up that exhausted RAM.
+   Skip clients that aren't OPEN, and terminate any whose backlog passes the cap so
+   one stuck client can't accumulate gigabytes of pending frames. */
+const WS_MAX_BACKLOG = 4 * 1024 * 1024; // ~4 MB of unsent data = client is not draining
+function wsSafeSend(client, data, opts) {
+  if (!client || client.readyState !== 1 /* WebSocket.OPEN */) return;
+  if (client.bufferedAmount > WS_MAX_BACKLOG) {
+    try { client.terminate(); } catch (e) {}
+    return;
+  }
+  try { opts !== undefined ? client.send(data, opts) : client.send(data); } catch (e) {}
+}
+
+
 // Initialize the data object
 var dataToSend = {
   pi: '?',
@@ -205,7 +221,7 @@ function handleData(wss, receivedData, rdsWss) {
 
           const newDataString = "G:\r\n" + data + "\r\n\r\n";
           const finalBuffer = Buffer.from(newDataString, 'utf-8');
-          client.send(finalBuffer);
+          wsSafeSend(client, finalBuffer);
         });
 
         rds.parseString(modifiedData);
@@ -243,7 +259,7 @@ function handleData(wss, receivedData, rdsWss) {
     const dataToSendJSON = JSON.stringify(dataToSend);
     if (currentTime - lastUpdateTime >= updateInterval) {
       wss.clients.forEach((client) => {
-          client.send(dataToSendJSON);
+          wsSafeSend(client, dataToSendJSON);
       });
       lastUpdateTime = Date.now();
       serialportUpdateTime = process.hrtime();
