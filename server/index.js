@@ -12,9 +12,9 @@ const httpServer = http.createServer(app);
 httpServer.keepAliveTimeout = 65000; // ms (> proxy upstream idle, ~60s)
 httpServer.headersTimeout = 66000;   // ms (must be > keepAliveTimeout)
 const WebSocket = require('ws');
-const wss = new WebSocket.Server({ noServer: true, perMessageDeflate: true, maxPayload: 64 * 1024 });
+const wss = new WebSocket.Server({ noServer: true, perMessageDeflate: false, maxPayload: 64 * 1024 });
 const rdsWss = new WebSocket.Server({ noServer: true, maxPayload: 64 * 1024 });
-const pluginsWss = new WebSocket.Server({ noServer: true, perMessageDeflate: true, maxPayload: 1024 * 1024 });
+const pluginsWss = new WebSocket.Server({ noServer: true, perMessageDeflate: false, maxPayload: 1024 * 1024 });
 // Every connection gets an error handler before anything else runs (these listeners are registered
 // first): an unhandled 'error' (bad frame, too big) crashes the process, also on a connection that a
 // handler closes and leaves early (connection limit, bans, plugins).
