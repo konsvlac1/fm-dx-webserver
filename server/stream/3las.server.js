@@ -248,7 +248,16 @@ class AFallbackProvider {
         this.Process.stdout.addListener('data', this.OnData.bind(this));
     }
     InsertData(buffer) {
-        this.Process.stdin.write(buffer);
+        const stdin = this.Process && this.Process.stdin;
+        if (!stdin || stdin.destroyed || stdin.writable === false) return;
+        // Backpressure guard (added 2026-12-04): if the encoder is not draining its
+        // stdin -- e.g. the IdleAudio plugin paused it with SIGSTOP, or the pipe
+        // stalled -- do NOT keep queuing PCM in memory. That was an unbounded leak
+        // (~1 GB/h on a busy server). Drop instead: while paused there are no
+        // listeners so nothing audible is lost, and writes resume automatically the
+        // moment the encoder drains below the cap after SIGCONT.
+        if (stdin.writableLength > (1 << 20)) return; // >1 MB (~5 s PCM) un-drained
+        try { stdin.write(buffer); } catch (_) { /* EPIPE: encoder gone, ignore */ }
     }
     static Create(server, format) {
         if (format == "mp3") {
