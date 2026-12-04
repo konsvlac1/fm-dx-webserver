@@ -729,6 +729,34 @@ helpers.checkIPv6Support((isIPv6Supported) => {
   }
 });
 
+
+// --- WebSocket backpressure reaper (added 2026-12-04) --------------------
+// A half-open / stalled client keeps readyState OPEN while its socket write
+// buffer fills; broadcasts then pile up unbounded at the raw-socket layer
+// (Node WriteWrap._chunks / writableState.buffered), which ws.bufferedAmount
+// does not fully reflect once the ws Sender corks the socket. That was the
+// memory leak: one stuck client held ~850k queued frames (~400 MB). Every 5s,
+// drop any client across all WS servers whose un-drained write backlog passes
+// the cap; terminate()+destroy() aborts the pending write so GC frees it.
+const WS_BACKLOG_CAP = 8 * 1024 * 1024; // 8 MB un-drained = client is not reading
+function reapStalledWsClients() {
+  let reaped = 0;
+  for (const srv of [wss, rdsWss, pluginsWss, chatWss]) {
+    if (!srv || !srv.clients) continue;
+    for (const client of srv.clients) {
+      const sock = client._socket;
+      const backlog = (sock && sock.writableLength) || 0;
+      if (backlog > WS_BACKLOG_CAP || (client.bufferedAmount || 0) > WS_BACKLOG_CAP) {
+        try { client.terminate(); } catch (e) {}
+        try { if (sock) sock.destroy(); } catch (e) {}
+        reaped++;
+      }
+    }
+  }
+  if (reaped) logWarn('[ws-reaper] dropped ' + reaped + ' stalled client(s) over ' + (WS_BACKLOG_CAP >> 20) + 'MB write backlog');
+}
+setInterval(reapStalledWsClients, 5000).unref();
+
 // Register server context for plugins
 pluginsApi.registerServerContext({ wss, pluginsWss, httpServer, serverConfig });
 module.exports = { wss, pluginsWss, httpServer, serverConfig };
